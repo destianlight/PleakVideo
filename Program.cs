@@ -249,7 +249,8 @@ public sealed class VideoProbeService
             var name = $"translog-watermarked-{Guid.NewGuid():N}.mp4";
             var outputPath = Path.Combine(outputDir, name);
             double sourceDuration;
-            int outWidth = 0, outHeight = 0, frameCount = 0;
+            int outWidth = 0, outHeight = 0, frameCount = 0, droppedFrames = 0;
+            double fps = 30;
 
             using (var input = MediaFile.Open(source, new MediaOptions
             {
@@ -264,9 +265,16 @@ public sealed class VideoProbeService
                 outWidth = width;
                 outHeight = height;
 
+                // Phone videos are often variable frame rate; RealFrameRate can be
+                // a nonsense value such as 1000/1 or 90000/1. Use the average rate,
+                // and fall back to 30 fps when it is missing or out of range.
+                // Whole-number rate keeps the time base simple (1/fps).
+                fps = Math.Round(vi.AvgFrameRate);
+                if (double.IsNaN(fps) || fps < 1 || fps > 60) fps = 30;
+
                 var videoSettings = new VideoEncoderSettings(width, height)
                 {
-                    FramerateRational = vi.RealFrameRate,
+                    Framerate = (int)fps,
                     EncoderPreset = EncoderPreset.Fast,
                     CRF = 23
                 };
@@ -284,23 +292,22 @@ public sealed class VideoProbeService
                 var videoIn = input.Video;
                 var audioIn = input.Audio;
                 var audioStillAvailable = true;
-                var lastVideoTimestamp = TimeSpan.FromTicks(-1);
-
-                // Average frame duration is used only when the decoder supplies a
-                // duplicate or backwards timestamp. Normal source timestamps are kept.
-                var knownFrameCount = Convert.ToDouble(vi.NumberOfFrames.GetValueOrDefault());
-                var averageFrameDuration = knownFrameCount > 0
-                    ? TimeSpan.FromSeconds(sourceDuration / knownFrameCount)
-                    : TimeSpan.FromMilliseconds(33.333);
+                // The encoder's time base is 1/fps, so every frame lands in a whole
+                // "frame slot" (PTS). Two source frames closer together than one slot
+                // round to the same PTS, which FFMediaToolkit rejects. We work out the
+                // slot ourselves and skip a frame whose slot is already used (keeps
+                // the video in step with the sound, unlike pushing frames forward).
+                long lastPts = -1;
 
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
                 {
                     var frameTimestamp = videoIn.Position;
+                    var pts = (long)Math.Round(frameTimestamp.TotalSeconds * fps);
 
-                    // FFMediaToolkit's output stream requires strictly increasing PTS.
-                    if (frameTimestamp <= lastVideoTimestamp)
+                    if (pts <= lastPts)
                     {
-                        frameTimestamp = lastVideoTimestamp + averageFrameDuration;
+                        droppedFrames++;
+                        continue;
                     }
 
                     var frameBytes = imageData.Data.ToArray();
@@ -318,10 +325,10 @@ public sealed class VideoProbeService
                             new System.Drawing.Size(width, height),
                             checked(width * 3));
 
-                        output.Video.AddFrame(imageDataOut, frameTimestamp);
+                        output.Video.AddFrame(imageDataOut, pts);
                     }
 
-                    lastVideoTimestamp = frameTimestamp;
+                    lastPts = pts;
                     frameCount++;
 
                     while (audioStillAvailable && audioIn.Position < frameTimestamp &&
@@ -339,7 +346,7 @@ public sealed class VideoProbeService
             {
                 success = true, sourceFile = Path.GetFileName(source), url = "/outputs/" + name,
                 fileName = name, codec = "H.264 video + AAC audio", width = outWidth, height = outHeight,
-                framesEncoded = frameCount, sourceDurationSeconds = Math.Round(sourceDuration, 3),
+                framesEncoded = frameCount, framesSkipped = droppedFrames, outputFps = Math.Round(fps, 3), sourceDurationSeconds = Math.Round(sourceDuration, 3),
                 elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3), realTimeFactor = Math.Round(factor, 2),
                 outputSizeBytes = size, outputSizeMB = Math.Round(size / 1024d / 1024d, 2),
                 watermark = "TRANSLOG", message = "The new MP4 was created. The source video was not modified."
