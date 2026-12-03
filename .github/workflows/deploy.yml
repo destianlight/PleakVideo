@@ -15,13 +15,24 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Download Windows FFmpeg shared DLLs
-        uses: FedericoCarboni/setup-ffmpeg@v3
-        id: ffmpeg
-        with:
-          ffmpeg-version: release
-          architecture: x64
-          linking-type: shared
+      - name: Download FFmpeg shared build
+        shell: pwsh
+        run: |
+          Invoke-WebRequest `
+            -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full-shared.7z" `
+            -OutFile "ffmpeg.7z"
+
+          $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+
+          if (!(Test-Path $sevenZip)) {
+            throw "7-Zip was not found on the runner."
+          }
+
+          & $sevenZip x ffmpeg.7z -offmpeg-extract -y
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to extract FFmpeg archive."
+          }
 
       - name: Publish for Windows
         run: >
@@ -34,12 +45,24 @@ jobs:
       - name: Copy FFmpeg DLLs into publish/ffmpeg
         shell: pwsh
         run: |
-          $source = "${{ steps.ffmpeg.outputs.ffmpeg-path }}"
           $destination = "publish/ffmpeg"
 
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
 
-          Get-ChildItem -Path $source -Filter "*.dll" -Recurse |
+          $avcodec = Get-ChildItem -Path "ffmpeg-extract" `
+            -Filter "avcodec-*.dll" -Recurse |
+            Select-Object -First 1
+
+          if (!$avcodec) {
+            throw "avcodec DLL not found in downloaded FFmpeg archive."
+          }
+
+          $binDirectory = $avcodec.DirectoryName
+
+          Write-Host "FFmpeg bin directory: $binDirectory"
+
+          # Copy ALL DLLs, including FFmpeg dependencies.
+          Get-ChildItem -Path $binDirectory -Filter "*.dll" |
             Copy-Item -Destination $destination -Force
 
           $required = @(
@@ -51,12 +74,12 @@ jobs:
           )
 
           foreach ($pattern in $required) {
-            if (-not (Get-ChildItem $destination -Filter $pattern)) {
+            if (!(Get-ChildItem $destination -Filter $pattern)) {
               throw "Missing FFmpeg DLL: $pattern"
             }
           }
 
-          Write-Host "FFmpeg DLLs included:"
+          Write-Host "Successfully copied FFmpeg DLLs:"
           Get-ChildItem $destination | Select-Object -ExpandProperty Name
 
       - name: Upload published application
