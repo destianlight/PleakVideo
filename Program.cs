@@ -81,6 +81,7 @@ app.MapPost("/api/encode", async (VideoProbeService probe) =>
 });
 
 app.MapFallbackToFile("index.html");
+
 app.Run();
 
 public sealed class VideoProbeService
@@ -251,7 +252,8 @@ public sealed class VideoProbeService
         try
         {
             var path = FindVideo()
-                ?? throw new FileNotFoundException("Place a supported video in wwwroot/video.");
+                ?? throw new FileNotFoundException(
+                    "Place a supported video in wwwroot/video.");
 
             EnsureDlls();
 
@@ -323,7 +325,8 @@ public sealed class VideoProbeService
                 .EnumerateFiles(_framesDirectory, "frame-*.jpg")
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault()
-                ?? throw new FileNotFoundException("Decode video frames first.");
+                ?? throw new FileNotFoundException(
+                    "Decode video frames first.");
 
             using var image = await Image.LoadAsync<Bgr24>(source);
 
@@ -361,7 +364,8 @@ public sealed class VideoProbeService
             EnsureDlls();
 
             var source = FindVideo()
-                ?? throw new FileNotFoundException("No video found in wwwroot/video.");
+                ?? throw new FileNotFoundException(
+                    "No video found in wwwroot/video.");
 
             var timer = Stopwatch.StartNew();
 
@@ -373,7 +377,10 @@ public sealed class VideoProbeService
             var ai = input.Audio.Info;
 
             if (ai.NumChannels < 1 || ai.SampleRate < 1)
-                throw new InvalidOperationException("The source has no usable audio stream.");
+            {
+                throw new InvalidOperationException(
+                    "The source has no usable audio stream.");
+            }
 
             var name = $"audio-{Guid.NewGuid():N}.wav";
             var outputPath = Path.Combine(_outputDirectory, name);
@@ -387,14 +394,20 @@ public sealed class VideoProbeService
                 FileShare.None))
             using (var writer = new BinaryWriter(fs))
             {
-                WriteWavHeader(writer, ai.SampleRate, ai.NumChannels, 0);
+                WriteWavHeader(
+                    writer,
+                    ai.SampleRate,
+                    ai.NumChannels,
+                    0);
 
                 while (input.Audio.TryGetNextFrame(out AudioData audioFrame))
                 {
                     var channels = new float[ai.NumChannels][];
 
                     for (var ch = 0; ch < ai.NumChannels; ch++)
+                    {
                         channels[ch] = audioFrame.GetChannelData(ch);
+                    }
 
                     var count = channels[0].Length;
 
@@ -402,7 +415,10 @@ public sealed class VideoProbeService
                     {
                         for (var ch = 0; ch < ai.NumChannels; ch++)
                         {
-                            var sample = Math.Clamp(channels[ch][i], -1f, 1f);
+                            var sample = Math.Clamp(
+                                channels[ch][i],
+                                -1f,
+                                1f);
 
                             var pcm = (short)Math.Round(
                                 sample < 0
@@ -416,7 +432,10 @@ public sealed class VideoProbeService
                 }
 
                 if (dataBytes == 0)
-                    throw new InvalidOperationException("The audio stream decoded no samples.");
+                {
+                    throw new InvalidOperationException(
+                        "The audio stream decoded no samples.");
+                }
 
                 fs.Position = 0;
 
@@ -440,7 +459,9 @@ public sealed class VideoProbeService
                 bitsPerSample = 16,
                 format = "PCM WAV",
                 sizeBytes = new FileInfo(outputPath).Length,
-                elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3)
+                elapsedSeconds = Math.Round(
+                    timer.Elapsed.TotalSeconds,
+                    3)
             };
         }
         finally
@@ -460,7 +481,8 @@ public sealed class VideoProbeService
             EnsureDlls();
 
             var source = FindVideo()
-                ?? throw new FileNotFoundException("No video found in wwwroot/video.");
+                ?? throw new FileNotFoundException(
+                    "No video found in wwwroot/video.");
 
             var timer = Stopwatch.StartNew();
 
@@ -483,13 +505,14 @@ public sealed class VideoProbeService
 
                 sourceDuration = vi.Duration.TotalSeconds;
 
-                var width = vi.FrameSize.Width;
-                var height = vi.FrameSize.Height;
+                // Convert FFMediaToolkit dimensions to ImageSharp int dimensions.
+                var width = checked((int)vi.FrameSize.Width);
+                var height = checked((int)vi.FrameSize.Height);
 
                 outputWidth = width;
                 outputHeight = height;
 
-                // FIX: FFMediaToolkit expects unsigned dimensions.
+                // FFMediaToolkit encoder expects unsigned dimensions.
                 var videoSettings = new VideoEncoderSettings(
                     (uint)width,
                     (uint)height)
@@ -524,19 +547,24 @@ public sealed class VideoProbeService
                     var frameBytes = imageData.Data.ToArray();
 
                     using (var frameImage =
-                        Image.LoadPixelData<Bgr24>(frameBytes, width, height))
+                        Image.LoadPixelData<Bgr24>(
+                            frameBytes,
+                            width,
+                            height))
                     {
                         DrawTransLogWatermark(frameImage);
 
-                        var pixels = new byte[checked(width * height * 3)];
+                        var pixels = new byte[
+                            checked(width * height * 3)];
 
                         frameImage.CopyPixelDataTo(pixels);
 
+                        // FFMediaToolkit ImageData expects uint dimensions.
                         var watermarkedData = new ImageData(
                             pixels,
                             ImagePixelFormat.Bgr24,
-                            width,
-                            height);
+                            (uint)width,
+                            (uint)height);
 
                         output.Video.AddFrame(
                             watermarkedData,
@@ -551,7 +579,9 @@ public sealed class VideoProbeService
                         (audioStillAvailable =
                             audioIn.TryGetNextFrame(out AudioData audioData)))
                     {
-                        output.Audio.AddFrame(audioData, audioIn.Position);
+                        output.Audio.AddFrame(
+                            audioData,
+                            audioIn.Position);
                     }
                 }
             }
@@ -575,10 +605,14 @@ public sealed class VideoProbeService
                 height = outputHeight,
                 framesEncoded = frameCount,
                 sourceDurationSeconds = Math.Round(sourceDuration, 3),
-                elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3),
+                elapsedSeconds = Math.Round(
+                    timer.Elapsed.TotalSeconds,
+                    3),
                 realTimeFactor = Math.Round(realtime, 2),
                 outputSizeBytes = size,
-                outputSizeMB = Math.Round(size / 1024d / 1024d, 2),
+                outputSizeMB = Math.Round(
+                    size / 1024d / 1024d,
+                    2),
                 watermark = "TRANSLOG",
                 message = "The new MP4 was created. The source video was not modified."
             };
@@ -612,29 +646,40 @@ public sealed class VideoProbeService
     private void EnsureDlls()
     {
         var missing = RequiredDlls
-            .Where(n => !File.Exists(Path.Combine(_ffmpegDirectory, n)))
+            .Where(n => !File.Exists(
+                Path.Combine(_ffmpegDirectory, n)))
             .ToArray();
 
         if (missing.Length > 0)
         {
             throw new FileNotFoundException(
-                "Missing FFmpeg DLLs: " + string.Join(", ", missing));
+                "Missing FFmpeg DLLs: " +
+                string.Join(", ", missing));
         }
     }
 
-    private static (Image<Bgr24> Image, int Width, int Height) DecodeFrame(
-        MediaFile media,
-        double seconds)
+    private static (
+        Image<Bgr24> Image,
+        int Width,
+        int Height) DecodeFrame(
+            MediaFile media,
+            double seconds)
     {
-        using var frame = media.Video.GetFrame(TimeSpan.FromSeconds(seconds));
+        using var frame = media.Video.GetFrame(
+            TimeSpan.FromSeconds(seconds));
 
-        var w = frame.ImageSize.Width;
-        var h = frame.ImageSize.Height;
+        // FFMediaToolkit frame dimensions are uint.
+        // ImageSharp requires int.
+        var width = checked((int)frame.ImageSize.Width);
+        var height = checked((int)frame.ImageSize.Height);
 
         return (
-            Image.LoadPixelData<Bgr24>(frame.Data.ToArray(), w, h),
-            w,
-            h);
+            Image.LoadPixelData<Bgr24>(
+                frame.Data.ToArray(),
+                width,
+                height),
+            width,
+            height);
     }
 
     private static void DrawTransLogWatermark(Image<Bgr24> image)
@@ -665,13 +710,41 @@ public sealed class VideoProbeService
             0,
             image.Height - panelHeight - margin);
 
-        FillRect(image, left, top, panelWidth, panelHeight, 8, 20, 38, 205);
-        FillRect(image, left, top, 4 * scale, panelHeight, 249, 115, 22, 255);
+        FillRect(
+            image,
+            left,
+            top,
+            panelWidth,
+            panelHeight,
+            8,
+            20,
+            38,
+            205);
+
+        FillRect(
+            image,
+            left,
+            top,
+            4 * scale,
+            panelHeight,
+            249,
+            115,
+            22,
+            255);
 
         var tx = left + pad + 4 * scale;
         var ty = top + pad;
 
-        DrawText(image, title, tx, ty, scale, 249, 115, 22, 255);
+        DrawText(
+            image,
+            title,
+            tx,
+            ty,
+            scale,
+            249,
+            115,
+            22,
+            255);
 
         DrawText(
             image,
@@ -687,7 +760,9 @@ public sealed class VideoProbeService
 
     private static int TextWidth(string s)
     {
-        return s.Length == 0 ? 0 : s.Length * 6 - 1;
+        return s.Length == 0
+            ? 0
+            : s.Length * 6 - 1;
     }
 
     private static void DrawText(
@@ -705,7 +780,9 @@ public sealed class VideoProbeService
 
         foreach (var c in text)
         {
-            if (Font.TryGetValue(char.ToUpperInvariant(c), out var rows))
+            if (Font.TryGetValue(
+                char.ToUpperInvariant(c),
+                out var rows))
             {
                 for (var row = 0; row < rows.Length; row++)
                 {
@@ -756,10 +833,11 @@ public sealed class VideoProbeService
             {
                 var old = image[px, py];
 
+                // Bgr24 constructor order is B, G, R.
                 image[px, py] = new Bgr24(
-                    (byte)(old.R * (1 - a) + r * a),
+                    (byte)(old.B * (1 - a) + b * a),
                     (byte)(old.G * (1 - a) + g * a),
-                    (byte)(old.B * (1 - a) + b * a));
+                    (byte)(old.R * (1 - a) + r * a));
             }
         }
     }
@@ -767,7 +845,9 @@ public sealed class VideoProbeService
     private string? FindVideo()
     {
         if (!Directory.Exists(_videoDirectory))
+        {
             return null;
+        }
 
         var extensions = new HashSet<string>(
             StringComparer.OrdinalIgnoreCase)
@@ -778,8 +858,11 @@ public sealed class VideoProbeService
 
         return Directory
             .EnumerateFiles(_videoDirectory)
-            .Where(p => extensions.Contains(Path.GetExtension(p)))
-            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+            .Where(p => extensions.Contains(
+                Path.GetExtension(p)))
+            .OrderBy(
+                Path.GetFileName,
+                StringComparer.OrdinalIgnoreCase)
             .FirstOrDefault();
     }
 }
