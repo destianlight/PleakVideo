@@ -288,8 +288,9 @@ public sealed class VideoProbeService
 
                 // Average frame duration is used only when the decoder supplies a
                 // duplicate or backwards timestamp. Normal source timestamps are kept.
-                var averageFrameDuration = vi.NumberOfFrames > 0
-                    ? TimeSpan.FromSeconds(sourceDuration / vi.NumberOfFrames)
+                var knownFrameCount = Convert.ToDouble(vi.NumberOfFrames.GetValueOrDefault());
+                var averageFrameDuration = knownFrameCount > 0
+                    ? TimeSpan.FromSeconds(sourceDuration / knownFrameCount)
                     : TimeSpan.FromMilliseconds(33.333);
 
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
