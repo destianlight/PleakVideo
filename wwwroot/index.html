@@ -35,9 +35,10 @@
     <div class="actions">
       <button id="infoButton" onclick="runInfo()">1. Test info / DLL loading</button>
       <button id="videoButton" class="secondary" onclick="runVideo()">2. Decode video frames</button>
+      <button id="watermarkButton" class="secondary" onclick="runWatermark()">3. Test watermark</button>
     </div>
     <p id="status" class="status"></p>
-    <p class="hint">Place one video in <code>wwwroot/video</code>. Place the FFmpeg 7.x shared-build DLL files in the application's <code>ffmpeg</code> folder (next to the project file, not inside wwwroot).</p>
+    <p class="hint">Place one video in <code>wwwroot/video</code>. Place the FFmpeg 7.x shared-build DLL files in the application's <code>ffmpeg</code> folder (next to the project file, not inside wwwroot). Decode frames before running the watermark test.</p>
   </section>
 
   <section class="panel">
@@ -50,13 +51,25 @@
     <div id="frames" class="frames"><p class="hint">Decoded preview frames will appear here.</p></div>
     <pre id="videoOutput">Click “Decode video frames” to extract two frames from the first video found in wwwroot/video.</pre>
   </section>
+
+  <section class="panel">
+    <h2>Watermark preview</h2>
+    <div id="watermarkPreview" class="frames"><p class="hint">The watermarked copy will appear here. The original decoded frame is kept unchanged.</p></div>
+    <pre id="watermarkOutput">Click “Test watermark” after decoding video frames.</pre>
+  </section>
 </main>
 <script>
   const statusElement = document.getElementById('status');
   const infoOutput = document.getElementById('infoOutput');
   const videoOutput = document.getElementById('videoOutput');
   const framesElement = document.getElementById('frames');
-  const buttons = [document.getElementById('infoButton'), document.getElementById('videoButton')];
+  const watermarkPreview = document.getElementById('watermarkPreview');
+  const watermarkOutput = document.getElementById('watermarkOutput');
+  const buttons = [
+    document.getElementById('infoButton'),
+    document.getElementById('videoButton'),
+    document.getElementById('watermarkButton')
+  ];
 
   async function withBusy(message, action) {
     buttons.forEach(b => b.disabled = true);
@@ -66,10 +79,16 @@
     finally { buttons.forEach(b => b.disabled = false); }
   }
 
+  async function readResponse(response) {
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || data.title || response.statusText);
+    return data;
+  }
+
   async function runInfo() {
     await withBusy('Checking server and native libraries…', async () => {
       const response = await fetch('/api/info', { cache: 'no-store' });
-      const data = await response.json();
+      const data = await readResponse(response);
       infoOutput.textContent = JSON.stringify(data, null, 2);
       statusElement.textContent = data.result || 'Info test completed.';
     });
@@ -78,8 +97,7 @@
   async function runVideo() {
     await withBusy('Opening video and decoding two frames…', async () => {
       const response = await fetch('/api/video', { method: 'POST', cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || data.title || response.statusText);
+      const data = await readResponse(response);
       framesElement.innerHTML = '';
       for (const frame of data.frames) {
         const card = document.createElement('div');
@@ -88,12 +106,33 @@
         img.src = frame.url + '?v=' + Date.now();
         img.alt = 'Decoded video frame at ' + frame.timeSeconds + ' seconds';
         const caption = document.createElement('p');
-        caption.textContent = `Frame at ${frame.timeSeconds}s · ${frame.width} × ${frame.height}`;
+        caption.textContent = `Original frame at ${frame.timeSeconds}s · ${frame.width} × ${frame.height}`;
         card.append(img, caption);
         framesElement.append(card);
       }
       videoOutput.textContent = JSON.stringify(data, null, 2);
+      watermarkPreview.innerHTML = '<p class="hint">Click “Test watermark” to create a separate watermarked copy.</p>';
+      watermarkOutput.textContent = 'Ready to test watermark.';
       statusElement.textContent = 'SUCCESS: video decoded and preview frames generated.';
+    });
+  }
+
+  async function runWatermark() {
+    await withBusy('Creating a watermarked copy of the latest decoded frame…', async () => {
+      const response = await fetch('/api/watermark', { method: 'POST', cache: 'no-store' });
+      const data = await readResponse(response);
+      watermarkPreview.innerHTML = '';
+      const card = document.createElement('div');
+      card.className = 'frame';
+      const img = document.createElement('img');
+      img.src = data.url + '?v=' + Date.now();
+      img.alt = 'Watermarked TransLog preview';
+      const caption = document.createElement('p');
+      caption.textContent = 'Watermarked copy · ' + data.width + ' × ' + data.height;
+      card.append(img, caption);
+      watermarkPreview.append(card);
+      watermarkOutput.textContent = JSON.stringify(data, null, 2);
+      statusElement.textContent = 'SUCCESS: watermark added. The original frame remains unchanged.';
     });
   }
 </script>
