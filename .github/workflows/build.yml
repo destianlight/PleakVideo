@@ -1,3 +1,4 @@
+
 name: Build
 
 on:
@@ -6,10 +7,40 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: Download Windows FFmpeg DLLs
+        uses: FedericoCarboni/setup-ffmpeg@v3
+        id: ffmpeg
+        with:
+          ffmpeg-version: release
+          architecture: x64
+          linking-type: shared
+
+      - name: Copy FFmpeg DLLs
+        shell: bash
+        run: |
+          mkdir -p ffmpeg
+          find "${{ steps.ffmpeg.outputs.ffmpeg-path }}" \
+            -type f -iname "*.dll" \
+            -exec cp {} ffmpeg/ \;
+
+          echo "Downloaded FFmpeg DLLs:"
+          ls -lh ffmpeg/
+
       - name: Build
         run: dotnet build FFmpegNativeProbe.csproj -c Release
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFmpegNativeProbe
+          path: |
+            bin/Release/net10.0/
+            ffmpeg/
