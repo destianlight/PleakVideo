@@ -15,35 +15,84 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Download FFmpeg 7.1.1 Windows x64 shared build
-      - name: Download FFmpeg 7.1.1
+      # Restore cached FFmpeg 7.1.1 DLLs
+      - name: Cache FFmpeg 7.1.1
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-cache
+          key: ffmpeg-7.1.1-win-x64-shared
+
+      # Download FFmpeg only when the cache is missing or incomplete
+      - name: Prepare FFmpeg 7.1.1
         shell: pwsh
         run: |
-          $url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build-shared.zip"
+          $destination = Join-Path $PWD "ffmpeg-cache/bin"
 
-          Write-Host "Downloading FFmpeg 7.1.1..."
-          Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
+          $required = @(
+            "avcodec-61.dll",
+            "avformat-61.dll",
+            "avutil-59.dll",
+            "swresample-5.dll",
+            "swscale-8.dll"
+          )
 
-          Write-Host "Extracting FFmpeg..."
-          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-extract" -Force
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
 
-          $ffmpegFolder = Get-ChildItem "ffmpeg-extract" -Directory |
-            Where-Object { $_.Name -like "ffmpeg-*" } |
-            Select-Object -First 1
+          $cacheValid = $true
 
-          if (!$ffmpegFolder) {
-            throw "FFmpeg extraction folder not found."
+          foreach ($dll in $required) {
+            if (!(Test-Path (Join-Path $destination $dll))) {
+              $cacheValid = $false
+              break
+            }
           }
 
-          $bin = Join-Path $ffmpegFolder.FullName "bin"
+          if ($cacheValid) {
+            Write-Host "FFmpeg 7.1.1 cache is valid. Skipping download."
+          }
+          else {
+            Write-Host "FFmpeg cache missing or incomplete. Downloading..."
 
-          if (!(Test-Path $bin)) {
-            throw "FFmpeg bin folder not found."
+            $url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build-shared.zip"
+
+            Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
+
+            Write-Host "Extracting FFmpeg..."
+            Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-extract" -Force
+
+            $ffmpegFolder = Get-ChildItem "ffmpeg-extract" -Directory |
+              Where-Object { $_.Name -like "ffmpeg-*" } |
+              Select-Object -First 1
+
+            if (!$ffmpegFolder) {
+              throw "FFmpeg extraction folder not found."
+            }
+
+            $bin = Join-Path $ffmpegFolder.FullName "bin"
+
+            if (!(Test-Path $bin)) {
+              throw "FFmpeg bin folder not found."
+            }
+
+            Get-ChildItem -Path $bin -Filter "*.dll" |
+              Copy-Item -Destination $destination -Force
+
+            Write-Host "FFmpeg DLLs copied into cache."
           }
 
-          Write-Host "FFmpeg bin: $bin"
+          Write-Host ""
+          Write-Host "Checking required FFmpeg DLLs..."
 
-          echo "FFMPEG_BIN=$bin" >> $env:GITHUB_ENV
+          foreach ($dll in $required) {
+            if (!(Test-Path (Join-Path $destination $dll))) {
+              throw "Missing required FFmpeg DLL: $dll"
+            }
+
+            Write-Host "[OK] $dll"
+          }
+
+          "FFMPEG_BIN=$destination" >> $env:GITHUB_ENV
 
       # Publish application for Windows x64
       - name: Publish for Windows
@@ -54,7 +103,7 @@ jobs:
           --self-contained true
           --output publish
 
-      # Copy FFmpeg DLLs into publish/ffmpeg
+      # Copy cached FFmpeg DLLs into published application
       - name: Copy FFmpeg DLLs
         shell: pwsh
         run: |
@@ -66,26 +115,7 @@ jobs:
           Get-ChildItem -Path $source -Filter "*.dll" |
             Copy-Item -Destination $destination -Force
 
-          Write-Host "Checking required FFmpeg DLLs..."
-
-          $required = @(
-            "avcodec-61.dll",
-            "avformat-61.dll",
-            "avutil-59.dll",
-            "swresample-5.dll",
-            "swscale-8.dll"
-          )
-
-          foreach ($dll in $required) {
-            if (!(Test-Path (Join-Path $destination $dll))) {
-              throw "Missing required FFmpeg DLL: $dll"
-            }
-
-            Write-Host "[OK] $dll"
-          }
-
-          Write-Host ""
-          Write-Host "All FFmpeg DLLs copied successfully:"
+          Write-Host "FFmpeg DLLs included in publish:"
           Get-ChildItem $destination -Filter "*.dll" |
             Select-Object -ExpandProperty Name
 
