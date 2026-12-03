@@ -1,140 +1,40 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FFmpeg Native DLL Probe</title>
-  <style>
-    :root { color-scheme: dark; font-family: Inter, Segoe UI, Arial, sans-serif; }
-    body { margin: 0; background: #0b1220; color: #e5edf8; }
-    main { max-width: 960px; margin: 0 auto; padding: 32px 18px 60px; }
-    h1 { margin: 0 0 8px; font-size: clamp(25px, 5vw, 36px); }
-    .sub { color: #9aabc2; margin: 0 0 24px; }
-    .panel { background: #121e30; border: 1px solid #263850; border-radius: 14px; padding: 20px; margin: 18px 0; }
-    .actions { display: flex; gap: 12px; flex-wrap: wrap; }
-    button { border: 0; border-radius: 9px; padding: 12px 18px; background: #f97316; color: #111827; font-weight: 750; cursor: pointer; font-size: 15px; }
-    button.secondary { background: #263b56; color: #edf4ff; }
-    button:disabled { opacity: .55; cursor: wait; }
-    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #08111e; border-radius: 9px; padding: 15px; color: #c8d7e9; line-height: 1.5; font-size: 13px; min-height: 50px; }
-    .frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-    .frame { background: #08111e; padding: 10px; border-radius: 10px; border: 1px solid #263850; }
-    .frame img { display: block; width: 100%; height: auto; border-radius: 6px; background: #020617; }
-    .frame p { color: #a8bbd2; font-size: 13px; margin: 9px 2px 2px; }
-    .hint { color: #9aabc2; font-size: 13px; line-height: 1.55; }
-    .status { color: #fdba74; font-weight: 650; min-height: 20px; margin: 12px 0 0; }
-    code { color: #fdba74; }
-  </style>
-</head>
-<body>
-<main>
-  <h1>FFmpeg Native DLL Probe</h1>
-  <p class="sub">.NET 10 · FFMediaToolkit · FFmpeg shared libraries · No ffmpeg.exe process</p>
-
-  <section class="panel">
-    <h2>Run tests</h2>
-    <div class="actions">
-      <button id="infoButton" onclick="runInfo()">1. Test info / DLL loading</button>
-      <button id="videoButton" class="secondary" onclick="runVideo()">2. Decode video frames</button>
-      <button id="watermarkButton" class="secondary" onclick="runWatermark()">3. Test watermark</button>
-    </div>
-    <p id="status" class="status"></p>
-    <p class="hint">Place one video in <code>wwwroot/video</code>. Place the FFmpeg 7.x shared-build DLL files in the application's <code>ffmpeg</code> folder (next to the project file, not inside wwwroot). Decode frames before running the watermark test.</p>
-  </section>
-
-  <section class="panel">
-    <h2>Test information</h2>
-    <pre id="infoOutput">Click “Test info / DLL loading” to inspect the server and attempt to load FFmpeg.</pre>
-  </section>
-
-  <section class="panel">
-    <h2>Decoded frames</h2>
-    <div id="frames" class="frames"><p class="hint">Decoded preview frames will appear here.</p></div>
-    <pre id="videoOutput">Click “Decode video frames” to extract two frames from the first video found in wwwroot/video.</pre>
-  </section>
-
-  <section class="panel">
-    <h2>Watermark preview</h2>
-    <div id="watermarkPreview" class="frames"><p class="hint">The watermarked copy will appear here. The original decoded frame is kept unchanged.</p></div>
-    <pre id="watermarkOutput">Click “Test watermark” after decoding video frames.</pre>
-  </section>
-</main>
-<script>
-  const statusElement = document.getElementById('status');
-  const infoOutput = document.getElementById('infoOutput');
-  const videoOutput = document.getElementById('videoOutput');
-  const framesElement = document.getElementById('frames');
-  const watermarkPreview = document.getElementById('watermarkPreview');
-  const watermarkOutput = document.getElementById('watermarkOutput');
-  const buttons = [
-    document.getElementById('infoButton'),
-    document.getElementById('videoButton'),
-    document.getElementById('watermarkButton')
-  ];
-
-  async function withBusy(message, action) {
-    buttons.forEach(b => b.disabled = true);
-    statusElement.textContent = message;
-    try { await action(); }
-    catch (error) { statusElement.textContent = 'Request failed: ' + error; }
-    finally { buttons.forEach(b => b.disabled = false); }
-  }
-
-  async function readResponse(response) {
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || data.title || response.statusText);
-    return data;
-  }
-
-  async function runInfo() {
-    await withBusy('Checking server and native libraries…', async () => {
-      const response = await fetch('/api/info', { cache: 'no-store' });
-      const data = await readResponse(response);
-      infoOutput.textContent = JSON.stringify(data, null, 2);
-      statusElement.textContent = data.result || 'Info test completed.';
-    });
-  }
-
-  async function runVideo() {
-    await withBusy('Opening video and decoding two frames…', async () => {
-      const response = await fetch('/api/video', { method: 'POST', cache: 'no-store' });
-      const data = await readResponse(response);
-      framesElement.innerHTML = '';
-      for (const frame of data.frames) {
-        const card = document.createElement('div');
-        card.className = 'frame';
-        const img = document.createElement('img');
-        img.src = frame.url + '?v=' + Date.now();
-        img.alt = 'Decoded video frame at ' + frame.timeSeconds + ' seconds';
-        const caption = document.createElement('p');
-        caption.textContent = `Original frame at ${frame.timeSeconds}s · ${frame.width} × ${frame.height}`;
-        card.append(img, caption);
-        framesElement.append(card);
-      }
-      videoOutput.textContent = JSON.stringify(data, null, 2);
-      watermarkPreview.innerHTML = '<p class="hint">Click “Test watermark” to create a separate watermarked copy.</p>';
-      watermarkOutput.textContent = 'Ready to test watermark.';
-      statusElement.textContent = 'SUCCESS: video decoded and preview frames generated.';
-    });
-  }
-
-  async function runWatermark() {
-    await withBusy('Creating a watermarked copy of the latest decoded frame…', async () => {
-      const response = await fetch('/api/watermark', { method: 'POST', cache: 'no-store' });
-      const data = await readResponse(response);
-      watermarkPreview.innerHTML = '';
-      const card = document.createElement('div');
-      card.className = 'frame';
-      const img = document.createElement('img');
-      img.src = data.url + '?v=' + Date.now();
-      img.alt = 'Watermarked TransLog preview';
-      const caption = document.createElement('p');
-      caption.textContent = 'Watermarked copy · ' + data.width + ' × ' + data.height;
-      card.append(img, caption);
-      watermarkPreview.append(card);
-      watermarkOutput.textContent = JSON.stringify(data, null, 2);
-      statusElement.textContent = 'SUCCESS: watermark added. The original frame remains unchanged.';
-    });
-  }
-</script>
-</body>
-</html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FFmpeg Native DLL Probe</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,Segoe UI,Arial,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#e5edf8}main{max-width:1000px;margin:auto;padding:28px 16px 60px}h1{font-size:clamp(25px,5vw,36px);margin:0 0 8px}.sub,.hint{color:#9aabc2}.sub{margin:0 0 22px}.panel{background:#121e30;border:1px solid #263850;border-radius:14px;padding:18px;margin:16px 0}.actions{display:flex;gap:10px;flex-wrap:wrap}button{border:0;border-radius:9px;padding:12px 15px;background:#f97316;color:#111827;font-weight:750;cursor:pointer;font-size:14px}button.secondary{background:#263b56;color:#edf4ff}button:disabled{opacity:.55;cursor:wait}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#08111e;border-radius:9px;padding:14px;color:#c8d7e9;line-height:1.5;font-size:12px;min-height:45px;overflow:auto}.status{color:#fdba74;font-weight:650;min-height:20px}.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.frame{background:#08111e;padding:10px;border-radius:10px;border:1px solid #263850}.frame img{display:block;width:100%;height:auto;border-radius:6px}.frame p{color:#a8bbd2;font-size:13px}.result a{color:#fdba74;overflow-wrap:anywhere}.timer{font-size:22px;font-variant-numeric:tabular-nums;color:#fdba74;font-weight:750}.hint{font-size:13px;line-height:1.55}code{color:#fdba74}.row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+</style></head>
+<body><main>
+<h1>FFmpeg Native DLL Probe</h1><p class="sub">.NET 10 · FFMediaToolkit 4.8.1 · FFmpeg 7.1.1 shared DLLs · No ffmpeg.exe process</p>
+<section class="panel"><h2>Run tests</h2><div class="actions">
+<button id="infoButton" onclick="runInfo()">1. Test info / DLL loading</button>
+<button id="videoButton" class="secondary" onclick="runFrames()">2. Decode random frames</button>
+<button id="previewButton" class="secondary" onclick="runWatermarkPreview()">3. Watermark frame preview</button>
+<button id="audioButton" class="secondary" onclick="runAudio()">4. Extract audio WAV</button>
+<button id="encodeButton" onclick="runEncode()">5. Encode watermarked MP4</button>
+</div><p id="status" class="status"></p><p class="hint">Put one source video in <code>wwwroot/video</code>. Put the five FFmpeg 7.1.x DLLs in the application's <code>ffmpeg</code> folder (next to the project file, not inside wwwroot).</p></section>
+<section class="panel"><h2>Encoding timer</h2><div class="row"><div id="timer" class="timer">00:00.000</div><span class="hint">Live browser timer while a request is running. The final reported duration comes from the server-side Stopwatch.</span></div></section>
+<section class="panel"><h2>Test information</h2><pre id="infoOutput">Click “Test info / DLL loading” to inspect the server and native libraries.</pre></section>
+<section class="panel"><h2>Decoded frames</h2><div id="frames" class="frames"><p class="hint">Random preview frames will appear here.</p></div><pre id="videoOutput">Click “Decode random frames” to extract two frames from the middle 80% of the source video.</pre></section>
+<section class="panel"><h2>Audio extraction</h2><div id="audioResult" class="result hint">The audio test creates a 16-bit PCM WAV file.</div><pre id="audioOutput">No audio test has run.</pre></section>
+<section class="panel"><h2>Watermarked video encoding</h2><div id="encodeResult" class="result hint">Creates a new H.264/AAC MP4. The original video is not modified.</div><pre id="encodeOutput">No encoding test has run.</pre></section>
+</main><script>
+const statusEl=document.getElementById('status'),timerEl=document.getElementById('timer');
+const buttons=['infoButton','videoButton','previewButton','audioButton','encodeButton'].map(id=>document.getElementById(id));
+let timerHandle=null,timerStart=0;
+function fmt(ms){const m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60,frac=Math.floor(ms%1000);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(frac).padStart(3,'0')}
+async function request(url,method='POST',label='Working…'){
+ buttons.forEach(b=>b.disabled=true);statusEl.textContent=label;timerStart=performance.now();timerEl.textContent='00:00.000';timerHandle=setInterval(()=>timerEl.textContent=fmt(performance.now()-timerStart),40);
+ try{const r=await fetch(url,{method,cache:'no-store'});const data=await r.json();if(!r.ok)throw new Error(data.detail||data.title||r.statusText);return data}
+ catch(e){statusEl.textContent='Request failed: '+e.message;throw e}
+ finally{clearInterval(timerHandle);timerEl.textContent=fmt(performance.now()-timerStart);buttons.forEach(b=>b.disabled=false)}
+}
+async function runInfo(){try{const d=await request('/api/info','GET','Checking server and native DLLs…');document.getElementById('infoOutput').textContent=JSON.stringify(d,null,2);statusEl.textContent=d.result||'Info test complete.'}catch(e){document.getElementById('infoOutput').textContent=e.message}}
+async function runFrames(){try{const d=await request('/api/video','POST','Opening video and decoding two random frames…');const host=document.getElementById('frames');host.innerHTML='';for(const f of d.frames){const card=document.createElement('div');card.className='frame';const img=document.createElement('img');img.src=f.url+'?v='+Date.now();img.alt='Frame at '+f.timeSeconds+' seconds';const p=document.createElement('p');p.textContent=`Frame at ${f.timeSeconds}s · ${f.width} × ${f.height}`;card.append(img,p);host.append(card)}document.getElementById('videoOutput').textContent=JSON.stringify(d,null,2);statusEl.textContent='SUCCESS: random frames decoded.'}catch(e){document.getElementById('videoOutput').textContent=e.message}}
+async function runWatermarkPreview(){try{const d=await request('/api/watermark','POST','Adding watermark to the latest decoded frame…');const host=document.getElementById('frames');const card=document.createElement('div');card.className='frame';const img=document.createElement('img');img.src=d.url+'?v='+Date.now();img.alt='Watermarked TransLog preview';const p=document.createElement('p');p.textContent='TransLog watermark preview';card.append(img,p);host.prepend(card);document.getElementById('videoOutput').textContent=JSON.stringify(d,null,2);statusEl.textContent=d.message}catch(e){document.getElementById('videoOutput').textContent=e.message}}
+function showFile(target,d){const el=document.getElementById(target);el.innerHTML='';const a=document.createElement('a');a.href=d.url;a.textContent='Download '+d.fileName;a.download=d.fileName;el.append(a)}
+async function runAudio(){try{const d=await request('/api/audio','POST','Decoding audio and writing PCM WAV…');showFile('audioResult',d);document.getElementById('audioOutput').textContent=JSON.stringify(d,null,2);statusEl.textContent='SUCCESS: audio extracted.'}catch(e){document.getElementById('audioOutput').textContent=e.message}}
+async function runEncode(){try{const d=await request('/api/encode','POST','Encoding every frame with TransLog watermark and audio…');showFile('encodeResult',d);document.getElementById('encodeOutput').textContent=JSON.stringify(d,null,2);statusEl.textContent=`SUCCESS: encoded in ${d.elapsedSeconds}s (${d.realTimeFactor}× real-time).`}catch(e){document.getElementById('encodeOutput').textContent=e.message}}
+</script></body></html>
