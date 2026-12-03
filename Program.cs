@@ -261,11 +261,19 @@ public sealed class VideoProbeService
                 0.1,
                 videoInfo.Duration.TotalSeconds);
 
+            // Pick two random positions from the middle 80% of the video.
+            // This avoids the opening/closing moments and changes on every request.
+            var earliestTime = durationSeconds * 0.10;
+            var latestTime = durationSeconds * 0.90;
+            var availableRange = latestTime - earliestTime;
+
             var requestedTimes = new[]
             {
-                Math.Min(0.5, Math.Max(0, durationSeconds * 0.10)),
-                Math.Min(2.0, Math.Max(0, durationSeconds * 0.60))
-            }.Distinct().ToArray();
+                earliestTime + (Random.Shared.NextDouble() * availableRange),
+                earliestTime + (Random.Shared.NextDouble() * availableRange)
+            }
+            .OrderBy(seconds => seconds)
+            .ToArray();
 
             var frames = new List<object>();
 
