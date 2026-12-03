@@ -1,8 +1,14 @@
-Replace your existing Program.cs with the included Program.cs.
-This revision addresses the latest compiler errors:
-- AudioData.GetChannelData receives a uint channel index.
-- VideoEncoderSettings receives int width and height.
-- ImageSharp LoadPixelData receives a Bgr24 span via MemoryMarshal.Cast.
-The ImageData output constructor uses System.Drawing.Size and row stride.
-Target package versions discussed: FFMediaToolkit 4.8.1 and ImageSharp 3.1.11.
-I cannot run your GitHub Actions build here; the next build is needed to verify it.
+PleakVideo Program.cs patch
+
+Replace your existing Program.cs with the included file.
+
+Fixes included:
+- AudioData.GetChannelData(uint) returns Span<float>; each channel is copied with ToArray().
+- ImageSharp pixel loading uses MemoryMarshal.Cast<byte, Bgr24>().
+- ImageSharp CopyPixelDataTo receives a Span<Bgr24>, not a byte[].
+- DecodeFrame uses the same byte-to-Bgr24 cast.
+
+This ZIP contains Program.cs only (plus this README). It has not been compiled against your exact project/package restore in this environment, so run:
+dotnet build FFmpegNativeProbe.csproj -c Release
+
+If the compiler reports another error, send the complete error output.

@@ -212,8 +212,12 @@ public sealed class VideoProbeService
                 WriteWavHeader(writer, ai.SampleRate, ai.NumChannels, 0);
                 while (input.Audio.TryGetNextFrame(out AudioData audioFrame))
                 {
+                    // FFMediaToolkit returns Span<float>; copy each channel into an array
+                    // so the channel buffers can be indexed together below.
                     var channels = new float[ai.NumChannels][];
-                    for (var ch = 0; ch < ai.NumChannels; ch++) channels[ch] = audioFrame.GetChannelData((uint)ch);
+                    for (var ch = 0; ch < ai.NumChannels; ch++)
+                        channels[ch] = audioFrame.GetChannelData((uint)ch).ToArray();
+
                     var count = channels[0].Length;
                     for (var i = 0; i < count; i++)
                     for (var ch = 0; ch < ai.NumChannels; ch++)
@@ -284,11 +288,12 @@ public sealed class VideoProbeService
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
                 {
                     var frameBytes = imageData.Data.ToArray();
-                    using (var frameImage = Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(frameBytes), width, height))
+                    using (var frameImage = Image.LoadPixelData<Bgr24>(
+                        MemoryMarshal.Cast<byte, Bgr24>(frameBytes), width, height))
                     {
                         DrawWatermark(frameImage);
                         var pixels = new byte[checked(width * height * 3)];
-                        frameImage.CopyPixelDataTo(pixels);
+                        frameImage.CopyPixelDataTo(MemoryMarshal.Cast<byte, Bgr24>(pixels));
 
                         // FFMediaToolkit 4.8.1 ImageData uses pixel buffer + System.Drawing.Size + stride.
                         var imageDataOut = new ImageData(
@@ -352,7 +357,8 @@ public sealed class VideoProbeService
         using var frame = media.Video.GetFrame(TimeSpan.FromSeconds(seconds));
         var w = checked((int)frame.ImageSize.Width);
         var h = checked((int)frame.ImageSize.Height);
-        return (Image.LoadPixelData<Bgr24>(frame.Data.ToArray(), w, h), w, h);
+        var bytes = frame.Data.ToArray();
+        return (Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(bytes), w, h), w, h);
     }
 
     private static void DrawWatermark(Image<Bgr24> image)
