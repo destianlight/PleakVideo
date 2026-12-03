@@ -289,7 +289,7 @@ public sealed class VideoProbeService
                 {
                     var frameBytes = imageData.Data.ToArray();
                     using (var frameImage = Image.LoadPixelData<Bgr24>(
-                        MemoryMarshal.Cast<byte, Bgr24>(frameBytes), width, height))
+                        MemoryMarshal.Cast<byte, Bgr24>(frameBytes.AsSpan()), width, height))
                     {
                         DrawWatermark(frameImage);
                         var pixels = new byte[checked(width * height * 3)];
@@ -358,7 +358,7 @@ public sealed class VideoProbeService
         var w = checked((int)frame.ImageSize.Width);
         var h = checked((int)frame.ImageSize.Height);
         var bytes = frame.Data.ToArray();
-        return (Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(bytes), w, h), w, h);
+        return (Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(bytes.AsSpan()), w, h), w, h);
     }
 
     private static void DrawWatermark(Image<Bgr24> image)
