@@ -284,9 +284,24 @@ public sealed class VideoProbeService
                 var videoIn = input.Video;
                 var audioIn = input.Audio;
                 var audioStillAvailable = true;
+                var lastVideoTimestamp = TimeSpan.FromTicks(-1);
+
+                // Average frame duration is used only when the decoder supplies a
+                // duplicate or backwards timestamp. Normal source timestamps are kept.
+                var averageFrameDuration = vi.NumberOfFrames > 0
+                    ? TimeSpan.FromSeconds(sourceDuration / vi.NumberOfFrames)
+                    : TimeSpan.FromMilliseconds(33.333);
 
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
                 {
+                    var frameTimestamp = videoIn.Position;
+
+                    // FFMediaToolkit's output stream requires strictly increasing PTS.
+                    if (frameTimestamp <= lastVideoTimestamp)
+                    {
+                        frameTimestamp = lastVideoTimestamp + averageFrameDuration;
+                    }
+
                     var frameBytes = imageData.Data.ToArray();
                     using (var frameImage = Image.LoadPixelData<Bgr24>(
                         MemoryMarshal.Cast<byte, Bgr24>(frameBytes.AsSpan()), width, height))
@@ -302,11 +317,13 @@ public sealed class VideoProbeService
                             new System.Drawing.Size(width, height),
                             checked(width * 3));
 
-                        output.Video.AddFrame(imageDataOut, videoIn.Position);
+                        output.Video.AddFrame(imageDataOut, frameTimestamp);
                     }
+
+                    lastVideoTimestamp = frameTimestamp;
                     frameCount++;
 
-                    while (audioStillAvailable && audioIn.Position < videoIn.Position &&
+                    while (audioStillAvailable && audioIn.Position < frameTimestamp &&
                            (audioStillAvailable = audioIn.TryGetNextFrame(out AudioData audioData)))
                     {
                         output.Audio.AddFrame(audioData, audioIn.Position);

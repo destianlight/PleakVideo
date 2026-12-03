@@ -2,17 +2,18 @@ PleakVideo Program.cs patch
 
 Replace your existing Program.cs with the included file.
 
-Latest correction:
-- At the video-frame copy step, pixels.AsSpan() is passed to MemoryMarshal.Cast.
-  This selects the mutable Span<Bgr24> overload required by ImageSharp's
-  CopyPixelDataTo method, rather than producing ReadOnlySpan<Bgr24>.
+Encoding timestamp fix:
+- The decoded video's source timestamps are retained when they are later than
+  the last written timestamp.
+- If a timestamp is duplicate or moves backwards, the code advances it by
+  the estimated average frame duration.
+- Audio catch-up now compares audio timestamps against the corrected video
+  timestamp used by the output stream.
 
-Earlier corrections retained:
-- AudioData.GetChannelData(uint) Span<float> channel data is copied with ToArray().
-- ImageSharp frame loading uses a mutable Bgr24 span.
-- DecodeFrame uses a mutable Bgr24 span.
+This prevents FFMediaToolkit's "Cannot add a frame that occurs chronologically
+before the most recently written frame" exception.
 
 Build with:
 dotnet build FFmpegNativeProbe.csproj -c Release
 
-Not compiled against your exact NuGet restore in this environment.
+This source has not been compiled or run against your hosted FFmpeg DLLs here.
