@@ -251,6 +251,8 @@ public sealed class VideoProbeService
             double sourceDuration;
             int outWidth = 0, outHeight = 0, frameCount = 0, droppedFrames = 0, audioAdjusted = 0;
             double fps = 30;
+            int targetVideoBps = 0;
+            double sourceBps = 0;
 
             using (var input = MediaFile.Open(source, new MediaOptions
             {
@@ -272,12 +274,21 @@ public sealed class VideoProbeService
                 fps = Math.Round(vi.AvgFrameRate);
                 if (double.IsNaN(fps) || fps < 1 || fps > 60) fps = 30;
 
+                // Match the size of the original: take the source's overall bitrate,
+                // minus the 64 kbps sound, and ask the encoder for that. (CRF was
+                // not giving small files: the encoder's default bitrate won.)
+                // Kept between 300 kbps and 2 Mbps; 1 Mbps if the source gives none.
+                double sourceTotalBps = input.Info.Bitrate;
+                targetVideoBps = sourceTotalBps > 0
+                    ? (int)Math.Clamp(sourceTotalBps - 64_000, 300_000, 2_000_000)
+                    : 1_000_000;
+                sourceBps = sourceTotalBps;
+
                 var videoSettings = new VideoEncoderSettings(width, height)
                 {
                     Framerate = (int)fps,
                     EncoderPreset = EncoderPreset.Fast,
-                    // Higher CRF = smaller file, slightly softer picture (23 = default).
-                    CRF = 26
+                    Bitrate = targetVideoBps
                 };
 
                 var audioInfo = input.Audio.Info;
@@ -372,7 +383,7 @@ public sealed class VideoProbeService
             return new
             {
                 success = true, sourceFile = Path.GetFileName(source), url = "/outputs/" + name,
-                fileName = name, codec = "H.264 video (CRF 26) + AAC audio 64 kbps", width = outWidth, height = outHeight,
+                fileName = name, codec = "H.264 video (source bitrate) + AAC audio 64 kbps", sourceBitrateKbps = Math.Round(sourceBps / 1000), targetVideoKbps = targetVideoBps / 1000, sourceSizeMB = Math.Round(new FileInfo(source).Length / 1024d / 1024d, 2), width = outWidth, height = outHeight,
                 framesEncoded = frameCount, framesSkipped = droppedFrames, audioFramesShifted = audioAdjusted, outputFps = Math.Round(fps, 3), sourceDurationSeconds = Math.Round(sourceDuration, 3),
                 elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3), realTimeFactor = Math.Round(factor, 2),
                 outputSizeBytes = size, outputSizeMB = Math.Round(size / 1024d / 1024d, 2),
