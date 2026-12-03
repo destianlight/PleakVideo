@@ -15,25 +15,37 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Download FFmpeg shared build
+      # Download FFmpeg 7.1.1 Windows x64 shared build
+      - name: Download FFmpeg 7.1.1
         shell: pwsh
         run: |
-          Invoke-WebRequest `
-            -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full-shared.7z" `
-            -OutFile "ffmpeg.7z"
+          $url = "https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-full_build-shared.zip"
 
-          $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+          Write-Host "Downloading FFmpeg 7.1.1..."
+          Invoke-WebRequest -Uri $url -OutFile "ffmpeg.zip"
 
-          if (!(Test-Path $sevenZip)) {
-            throw "7-Zip was not found on the runner."
+          Write-Host "Extracting FFmpeg..."
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-extract" -Force
+
+          $ffmpegFolder = Get-ChildItem "ffmpeg-extract" -Directory |
+            Where-Object { $_.Name -like "ffmpeg-*" } |
+            Select-Object -First 1
+
+          if (!$ffmpegFolder) {
+            throw "FFmpeg extraction folder not found."
           }
 
-          & $sevenZip x ffmpeg.7z -offmpeg-extract -y
+          $bin = Join-Path $ffmpegFolder.FullName "bin"
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to extract FFmpeg archive."
+          if (!(Test-Path $bin)) {
+            throw "FFmpeg bin folder not found."
           }
 
+          Write-Host "FFmpeg bin: $bin"
+
+          echo "FFMPEG_BIN=$bin" >> $env:GITHUB_ENV
+
+      # Publish application for Windows x64
       - name: Publish for Windows
         run: >
           dotnet publish FFmpegNativeProbe.csproj
@@ -42,52 +54,49 @@ jobs:
           --self-contained true
           --output publish
 
-      - name: Copy FFmpeg DLLs into publish/ffmpeg
+      # Copy FFmpeg DLLs into publish/ffmpeg
+      - name: Copy FFmpeg DLLs
         shell: pwsh
         run: |
+          $source = "$env:FFMPEG_BIN"
           $destination = "publish/ffmpeg"
 
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
 
-          $avcodec = Get-ChildItem -Path "ffmpeg-extract" `
-            -Filter "avcodec-*.dll" -Recurse |
-            Select-Object -First 1
-
-          if (!$avcodec) {
-            throw "avcodec DLL not found in downloaded FFmpeg archive."
-          }
-
-          $binDirectory = $avcodec.DirectoryName
-
-          Write-Host "FFmpeg bin directory: $binDirectory"
-
-          # Copy ALL DLLs, including FFmpeg dependencies.
-          Get-ChildItem -Path $binDirectory -Filter "*.dll" |
+          Get-ChildItem -Path $source -Filter "*.dll" |
             Copy-Item -Destination $destination -Force
 
+          Write-Host "Checking required FFmpeg DLLs..."
+
           $required = @(
-            "avcodec-*.dll",
-            "avformat-*.dll",
-            "avutil-*.dll",
-            "swscale-*.dll",
-            "swresample-*.dll"
+            "avcodec-61.dll",
+            "avformat-61.dll",
+            "avutil-59.dll",
+            "swresample-5.dll",
+            "swscale-8.dll"
           )
 
-          foreach ($pattern in $required) {
-            if (!(Get-ChildItem $destination -Filter $pattern)) {
-              throw "Missing FFmpeg DLL: $pattern"
+          foreach ($dll in $required) {
+            if (!(Test-Path (Join-Path $destination $dll))) {
+              throw "Missing required FFmpeg DLL: $dll"
             }
+
+            Write-Host "[OK] $dll"
           }
 
-          Write-Host "Successfully copied FFmpeg DLLs:"
-          Get-ChildItem $destination | Select-Object -ExpandProperty Name
+          Write-Host ""
+          Write-Host "All FFmpeg DLLs copied successfully:"
+          Get-ChildItem $destination -Filter "*.dll" |
+            Select-Object -ExpandProperty Name
 
+      # Upload complete published application as artifact
       - name: Upload published application
         uses: actions/upload-artifact@v4
         with:
           name: published-app
           path: publish/
 
+  # Deploy to Plesk FTP
   deploy:
     runs-on: ubuntu-latest
     needs: build
@@ -98,6 +107,19 @@ jobs:
         with:
           name: published-app
           path: publish
+
+      - name: Verify FFmpeg files
+        run: |
+          echo "Checking downloaded FFmpeg files..."
+          ls -lh publish/ffmpeg/
+
+          test -f publish/ffmpeg/avcodec-61.dll
+          test -f publish/ffmpeg/avformat-61.dll
+          test -f publish/ffmpeg/avutil-59.dll
+          test -f publish/ffmpeg/swresample-5.dll
+          test -f publish/ffmpeg/swscale-8.dll
+
+          echo "All required FFmpeg DLLs are present."
 
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
@@ -133,3 +155,5 @@ jobs:
           rm $dir/app_offline.htm
           bye
           EOF
+
+          echo "Deployment completed."
