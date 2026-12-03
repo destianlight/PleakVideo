@@ -5,15 +5,23 @@ on:
   workflow_dispatch:
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+
+      - name: Download Windows FFmpeg shared DLLs
+        uses: FedericoCarboni/setup-ffmpeg@v3
+        id: ffmpeg
+        with:
+          ffmpeg-version: release
+          architecture: x64
+          linking-type: shared
 
       - name: Publish for Windows
         run: >
@@ -23,24 +31,70 @@ jobs:
           --self-contained true
           --output publish
 
+      - name: Copy FFmpeg DLLs into publish/ffmpeg
+        shell: pwsh
+        run: |
+          $source = "${{ steps.ffmpeg.outputs.ffmpeg-path }}"
+          $destination = "publish/ffmpeg"
+
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+
+          Get-ChildItem -Path $source -Filter "*.dll" -Recurse |
+            Copy-Item -Destination $destination -Force
+
+          $required = @(
+            "avcodec-*.dll",
+            "avformat-*.dll",
+            "avutil-*.dll",
+            "swscale-*.dll",
+            "swresample-*.dll"
+          )
+
+          foreach ($pattern in $required) {
+            if (-not (Get-ChildItem $destination -Filter $pattern)) {
+              throw "Missing FFmpeg DLL: $pattern"
+            }
+          }
+
+          Write-Host "FFmpeg DLLs included:"
+          Get-ChildItem $destination | Select-Object -ExpandProperty Name
+
+      - name: Upload published application
+        uses: actions/upload-artifact@v4
+        with:
+          name: published-app
+          path: publish/
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+
+    steps:
+      - name: Download published application
+        uses: actions/download-artifact@v4
+        with:
+          name: published-app
+          path: publish
+
       - name: Install lftp
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
 
-      - name: Upload
+      - name: Upload to Plesk
         env:
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_DIR: ${{ secrets.FTP_DIR }}
         run: |
           if [ -z "$FTP_USER" ] || [ -z "$FTP_PASSWORD" ]; then
-            echo "::error::FTP_USER and FTP_PASSWORD secrets are required."
+            echo "::error::FTP_USER and FTP_PASSWORD are required."
             exit 1
           fi
 
           dir="${FTP_DIR:-/httpdocs}"
+
           echo "Uploading to $dir"
 
-          echo '<!doctype html><title>Updating</title><p>Site updating. Try again shortly.</p>' > app_offline.htm
+          echo '<!doctype html><title>Updating</title><p>Application updating. Try again shortly.</p>' > app_offline.htm
 
           lftp -u "$FTP_USER","$FTP_PASSWORD" 69.10.38.62 <<EOF
           set ftp:ssl-allow yes
@@ -48,8 +102,11 @@ jobs:
           set ftp:passive-mode yes
           set net:max-retries 3
           set net:timeout 30
+
           put app_offline.htm -o $dir/app_offline.htm
+
           mirror --reverse --parallel=4 --verbose=1 publish $dir
+
           rm $dir/app_offline.htm
           bye
           EOF
