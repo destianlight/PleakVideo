@@ -177,11 +177,10 @@ public sealed class VideoProbeService
             var frames = new List<object>();
             foreach (var seconds in requestedTimes)
             {
-                using var decodedFrame = media.Video.GetFrame(TimeSpan.FromSeconds(seconds));
-                using Image<Bgr24> image = Image.LoadPixelData<Bgr24>(
-                    decodedFrame.Data,
-                    decodedFrame.ImageSize.Width,
-                    decodedFrame.ImageSize.Height);
+                // Decode/copy the frame in a synchronous helper. FFMediaToolkit's
+                // ImageData is a ref-like type and must not remain in scope across await.
+                var decoded = DecodeFrame(media, seconds);
+                using var image = decoded.Image;
 
                 var fileName = $"frame-{Guid.NewGuid():N}.jpg";
                 var outputPath = Path.Combine(_framesDirectory, fileName);
@@ -190,8 +189,8 @@ public sealed class VideoProbeService
                 frames.Add(new
                 {
                     timeSeconds = Math.Round(seconds, 3),
-                    width = decodedFrame.ImageSize.Width,
-                    height = decodedFrame.ImageSize.Height,
+                    width = decoded.Width,
+                    height = decoded.Height,
                     url = "/frames/" + fileName
                 });
             }
@@ -210,6 +209,22 @@ public sealed class VideoProbeService
         {
             _gate.Release();
         }
+    }
+
+    private static (Image<Bgr24> Image, int Width, int Height) DecodeFrame(
+        MediaFile media,
+        double seconds)
+    {
+        using var decodedFrame = media.Video.GetFrame(TimeSpan.FromSeconds(seconds));
+
+        // Copy pixel data into a managed array while ImageData is alive.
+        // The returned Image no longer depends on FFMediaToolkit's ImageData.
+        var width = decodedFrame.ImageSize.Width;
+        var height = decodedFrame.ImageSize.Height;
+        var pixels = decodedFrame.Data.ToArray();
+        var image = Image.LoadPixelData<Bgr24>(pixels, width, height);
+
+        return (image, width, height);
     }
 
     private string? FindVideo()
