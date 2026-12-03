@@ -249,7 +249,7 @@ public sealed class VideoProbeService
             var name = $"translog-watermarked-{Guid.NewGuid():N}.mp4";
             var outputPath = Path.Combine(outputDir, name);
             double sourceDuration;
-            int outWidth = 0, outHeight = 0, frameCount = 0, droppedFrames = 0;
+            int outWidth = 0, outHeight = 0, frameCount = 0, droppedFrames = 0, audioAdjusted = 0;
             double fps = 30;
 
             using (var input = MediaFile.Open(source, new MediaOptions
@@ -292,6 +292,8 @@ public sealed class VideoProbeService
                 var videoIn = input.Video;
                 var audioIn = input.Audio;
                 var audioStillAvailable = true;
+                var sampleRate = audioInfo.SampleRate;
+                long nextAudioPts = 0;
                 // The encoder's time base is 1/fps, so every frame lands in a whole
                 // "frame slot" (PTS). Two source frames closer together than one slot
                 // round to the same PTS, which FFMediaToolkit rejects. We work out the
@@ -334,8 +336,29 @@ public sealed class VideoProbeService
                     while (audioStillAvailable && audioIn.Position < frameTimestamp &&
                            (audioStillAvailable = audioIn.TryGetNextFrame(out AudioData audioData)))
                     {
-                        output.Audio.AddFrame(audioData, audioIn.Position);
+                        WriteAudio(audioData);
                     }
+                }
+
+                // Sound left over after the last video frame.
+                while (audioStillAvailable &&
+                       (audioStillAvailable = audioIn.TryGetNextFrame(out AudioData tail)))
+                {
+                    WriteAudio(tail);
+                }
+
+                // Audio time base is 1/sample rate, so the PTS is counted in samples.
+                // Phone audio often has small overlaps or a negative start, which gives
+                // a PTS equal to or before the last one and FFMediaToolkit refuses it.
+                // Keep the source time when it is ahead, otherwise carry on straight
+                // after the last written samples (no sound is dropped).
+                void WriteAudio(AudioData data)
+                {
+                    var sourcePts = (long)Math.Round(audioIn.Position.TotalSeconds * sampleRate);
+                    var audioPts = Math.Max(Math.Max(sourcePts, 0), nextAudioPts);
+                    if (audioPts != sourcePts) audioAdjusted++;
+                    output.Audio.AddFrame(data, audioPts);
+                    nextAudioPts = audioPts + data.NumSamples;
                 }
             }
 
@@ -346,7 +369,7 @@ public sealed class VideoProbeService
             {
                 success = true, sourceFile = Path.GetFileName(source), url = "/outputs/" + name,
                 fileName = name, codec = "H.264 video + AAC audio", width = outWidth, height = outHeight,
-                framesEncoded = frameCount, framesSkipped = droppedFrames, outputFps = Math.Round(fps, 3), sourceDurationSeconds = Math.Round(sourceDuration, 3),
+                framesEncoded = frameCount, framesSkipped = droppedFrames, audioFramesShifted = audioAdjusted, outputFps = Math.Round(fps, 3), sourceDurationSeconds = Math.Round(sourceDuration, 3),
                 elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3), realTimeFactor = Math.Round(factor, 2),
                 outputSizeBytes = size, outputSizeMB = Math.Round(size / 1024d / 1024d, 2),
                 watermark = "TRANSLOG", message = "The new MP4 was created. The source video was not modified."
