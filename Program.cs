@@ -293,7 +293,7 @@ public sealed class VideoProbeService
                     {
                         DrawWatermark(frameImage);
                         var pixels = new byte[checked(width * height * 3)];
-                        frameImage.CopyPixelDataTo(MemoryMarshal.Cast<byte, Bgr24>(pixels));
+                        frameImage.CopyPixelDataTo(MemoryMarshal.Cast<byte, Bgr24>(pixels.AsSpan()));
 
                         // FFMediaToolkit 4.8.1 ImageData uses pixel buffer + System.Drawing.Size + stride.
                         var imageDataOut = new ImageData(
