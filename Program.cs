@@ -276,7 +276,8 @@ public sealed class VideoProbeService
                 {
                     Framerate = (int)fps,
                     EncoderPreset = EncoderPreset.Fast,
-                    CRF = 23
+                    // Higher CRF = smaller file, slightly softer picture (23 = default).
+                    CRF = 26
                 };
 
                 var audioInfo = input.Audio.Info;
@@ -285,7 +286,10 @@ public sealed class VideoProbeService
                     .WithAudio(new AudioEncoderSettings(audioInfo.SampleRate, audioInfo.NumChannels, AudioCodec.AAC)
                     {
                         SampleFormat = audioInfo.SampleFormat,
-                        SamplesPerFrame = audioInfo.SamplesPerFrame
+                        SamplesPerFrame = audioInfo.SamplesPerFrame,
+                        // Same rate the phone records at (6f1). Sample rate and
+                        // channels stay as the source, so no resampling is needed.
+                        Bitrate = 64_000
                     })
                     .Create();
 
@@ -368,7 +372,7 @@ public sealed class VideoProbeService
             return new
             {
                 success = true, sourceFile = Path.GetFileName(source), url = "/outputs/" + name,
-                fileName = name, codec = "H.264 video + AAC audio", width = outWidth, height = outHeight,
+                fileName = name, codec = "H.264 video (CRF 26) + AAC audio 64 kbps", width = outWidth, height = outHeight,
                 framesEncoded = frameCount, framesSkipped = droppedFrames, audioFramesShifted = audioAdjusted, outputFps = Math.Round(fps, 3), sourceDurationSeconds = Math.Round(sourceDuration, 3),
                 elapsedSeconds = Math.Round(timer.Elapsed.TotalSeconds, 3), realTimeFactor = Math.Round(factor, 2),
                 outputSizeBytes = size, outputSizeMB = Math.Round(size / 1024d / 1024d, 2),
