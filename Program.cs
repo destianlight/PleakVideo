@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using FFMediaToolkit;
 using FFMediaToolkit.Audio;
 using FFMediaToolkit.Decoding;
@@ -213,7 +212,7 @@ public sealed class VideoProbeService
                 while (input.Audio.TryGetNextFrame(out AudioData audioFrame))
                 {
                     var channels = new float[ai.NumChannels][];
-                    for (var ch = 0; ch < ai.NumChannels; ch++) channels[ch] = audioFrame.GetChannelData((uint)ch);
+                    for (var ch = 0; ch < ai.NumChannels; ch++) channels[ch] = audioFrame.GetChannelData(ch);
                     var count = channels[0].Length;
                     for (var i = 0; i < count; i++)
                     for (var ch = 0; ch < ai.NumChannels; ch++)
@@ -255,12 +254,15 @@ public sealed class VideoProbeService
             {
                 var vi = input.Video.Info;
                 sourceDuration = vi.Duration.TotalSeconds;
-                var width = checked((int)vi.FrameSize.Width);
-                var height = checked((int)vi.FrameSize.Height);
+
+                // Plain ints everywhere, converted once. Convert.ToInt32 works whether the source is int or uint.
+                int width = Convert.ToInt32(vi.FrameSize.Width);
+                int height = Convert.ToInt32(vi.FrameSize.Height);
                 outWidth = width;
                 outHeight = height;
 
-                var videoSettings = new VideoEncoderSettings(width, height)
+                // Only the encoder constructor takes uint.
+                var videoSettings = new VideoEncoderSettings((uint)width, (uint)height)
                 {
                     FramerateRational = vi.RealFrameRate,
                     EncoderPreset = EncoderPreset.Fast,
@@ -283,22 +285,18 @@ public sealed class VideoProbeService
 
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
                 {
-                    var frameBytes = imageData.Data.ToArray();
-                    using (var frameImage = Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(frameBytes), width, height))
-                    {
-                        DrawWatermark(frameImage);
-                        var pixels = new byte[checked(width * height * 3)];
-                        frameImage.CopyPixelDataTo(pixels);
+                    int fw = Convert.ToInt32(imageData.ImageSize.Width);
+                    int fh = Convert.ToInt32(imageData.ImageSize.Height);
 
-                        // FFMediaToolkit 4.8.1 ImageData uses pixel buffer + System.Drawing.Size + stride.
-                        var imageDataOut = new ImageData(
-                            pixels,
-                            ImagePixelFormat.Bgr24,
-                            new System.Drawing.Size(width, height),
-                            checked(width * 3));
+                    var pixels = WatermarkFrame(imageData, fw, fh);
 
-                        output.Video.AddFrame(imageDataOut, videoIn.Position);
-                    }
+                    var imageDataOut = new ImageData(
+                        pixels,
+                        ImagePixelFormat.Bgr24,
+                        new System.Drawing.Size(fw, fh),
+                        fw * 3);
+
+                    output.Video.AddFrame(imageDataOut, videoIn.Position);
                     frameCount++;
 
                     while (audioStillAvailable && audioIn.Position < videoIn.Position &&
@@ -323,6 +321,16 @@ public sealed class VideoProbeService
             };
         }
         finally { gate.Release(); }
+    }
+
+    // Non-async helper so the span-based frame data never lives inside an async method.
+    private static byte[] WatermarkFrame(ImageData data, int width, int height)
+    {
+        using var frameImage = Image.LoadPixelData<Bgr24>(data.Data, width, height);
+        DrawWatermark(frameImage);
+        var pixels = new byte[width * height * 3];
+        frameImage.CopyPixelDataTo(pixels);
+        return pixels;
     }
 
     private static void WriteWavHeader(BinaryWriter w, int rate, int channels, int length)
@@ -350,9 +358,10 @@ public sealed class VideoProbeService
     private static (Image<Bgr24> Image, int Width, int Height) DecodeFrame(MediaFile media, double seconds)
     {
         using var frame = media.Video.GetFrame(TimeSpan.FromSeconds(seconds));
-        var w = checked((int)frame.ImageSize.Width);
-        var h = checked((int)frame.ImageSize.Height);
-        return (Image.LoadPixelData<Bgr24>(frame.Data.ToArray(), w, h), w, h);
+        int w = Convert.ToInt32(frame.ImageSize.Width);
+        int h = Convert.ToInt32(frame.ImageSize.Height);
+        var image = Image.LoadPixelData<Bgr24>(frame.Data, w, h);
+        return (image, w, h);
     }
 
     private static void DrawWatermark(Image<Bgr24> image)
