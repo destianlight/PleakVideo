@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FFMediaToolkit;
 using FFMediaToolkit.Audio;
 using FFMediaToolkit.Decoding;
@@ -212,7 +213,7 @@ public sealed class VideoProbeService
                 while (input.Audio.TryGetNextFrame(out AudioData audioFrame))
                 {
                     var channels = new float[ai.NumChannels][];
-                    for (var ch = 0; ch < ai.NumChannels; ch++) channels[ch] = audioFrame.GetChannelData(ch);
+                    for (var ch = 0; ch < ai.NumChannels; ch++) channels[ch] = audioFrame.GetChannelData((uint)ch);
                     var count = channels[0].Length;
                     for (var i = 0; i < count; i++)
                     for (var ch = 0; ch < ai.NumChannels; ch++)
@@ -259,7 +260,7 @@ public sealed class VideoProbeService
                 outWidth = width;
                 outHeight = height;
 
-                var videoSettings = new VideoEncoderSettings((uint)width, (uint)height)
+                var videoSettings = new VideoEncoderSettings(width, height)
                 {
                     FramerateRational = vi.RealFrameRate,
                     EncoderPreset = EncoderPreset.Fast,
@@ -283,7 +284,7 @@ public sealed class VideoProbeService
                 while (videoIn.TryGetNextFrame(out ImageData imageData))
                 {
                     var frameBytes = imageData.Data.ToArray();
-                    using (var frameImage = Image.LoadPixelData<Bgr24>(frameBytes, (uint)width, (uint)height))
+                    using (var frameImage = Image.LoadPixelData<Bgr24>(MemoryMarshal.Cast<byte, Bgr24>(frameBytes), width, height))
                     {
                         DrawWatermark(frameImage);
                         var pixels = new byte[checked(width * height * 3)];
