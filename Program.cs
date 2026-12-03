@@ -57,7 +57,8 @@ public sealed class VideoProbeService
     public VideoProbeService(IWebHostEnvironment environment)
     {
         _environment = environment;
-        _ffmpegDirectory = Path.Combine(environment.ContentRootPath, "ffmpeg");
+        _ffmpegDirectory =environment.ContentRootPath;
+ //Path.Combine(environment.ContentRootPath, "ffmpeg");
         _videoDirectory = Path.Combine(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), "video");
         _framesDirectory = Path.Combine(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"), "frames");
 
